@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Flappy Bird v3</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+  html,body{margin:0;height:100%;background:#222;display:flex;align-items:center;justify-content:center;overflow:hidden}
+  canvas{background:#70c5ce;max-height:100vh;max-width:100vw;touch-action:none;cursor:pointer}
+</style>
+</head>
+<body>
+<canvas id="c" width="400" height="600"></canvas>
+<script>
+const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+const W = cv.width, H = cv.height, GROUND = 70, PIPE_W = 64, GAP = 150, SPEED = 2.4, SPACING = 210;
+const GRAV = 0.42, FLAP = -7.2, R = 14;
+
+let trail = [], sparks = [], shake = 0;
+const RAINBOW = ['#ff3b3b', '#ff9a1f', '#ffe21f', '#3fd14f', '#2fa4ff', '#9b5cff'];
+function burst(x, y) {
+  for (let i = 0; i < 22; i++) {
+    const a = Math.random() * 6.283, s = 1.5 + Math.random() * 3.5;
+    sparks.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 1, life: 30 + Math.random() * 20, t: 0, c: RAINBOW[i % 6], r: 2 + Math.random() * 2.5 });
+  }
+}
+let bird, pipes, coins, pops, score, nightT = 0, best = +localStorage.getItem('birdBest3') || 0, state = 'ready', frame = 0, groundX = 0;
+const stars = Array.from({ length: 50 }, () => ({ x: Math.random() * W, y: Math.random() * (H - GROUND - 40), r: Math.random() * 1.4 + 0.5, p: Math.random() * 6 }));
+
+function reset() {
+  bird = { x: 100, y: H / 2 - 30, v: 0 };
+  pipes = []; coins = []; pops = []; score = 0; frame = 0; nightT = 0;
+  trail = []; sparks = []; shake = 0;
+  addPipe(W + 80);
+  while (pipes[pipes.length - 1].x < W + SPACING) addPipe(pipes[pipes.length - 1].x + SPACING);
+}
+function addPipe(x) {
+  const top = 70 + Math.random() * (H - GROUND - GAP - 140);
+  const prev = pipes[pipes.length - 1];
+  if (prev) { // coin halfway between the two gaps, on the line connecting them
+    coins.push({ x: (prev.x + x) / 2 + PIPE_W / 2, y: (prev.top + top) / 2 + GAP / 2, taken: false });
+  }
+  pipes.push({ x, top, scored: false });
+}
+function flap() {
+  if (state === 'ready') state = 'play';
+  if (state === 'play') bird.v = FLAP;
+  else if (state === 'over' && frame > 25) { reset(); state = 'ready'; }
+}
+addEventListener('keydown', e => { if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) flap(); } });
+cv.addEventListener('pointerdown', e => { e.preventDefault(); flap(); });
+
+function die() {
+  state = 'over'; frame = 0; shake = 18;
+  burst(bird.x, bird.y);
+  if (score > best) { best = score; localStorage.setItem('birdBest3', best); }
+}
+
+function update() {
+  frame++;
+  nightT += ((score >= 10 ? 1 : 0) - nightT) * 0.02;
+  shake *= 0.88; if (shake < 0.3) shake = 0;
+  for (const s of sparks) { s.t++; s.x += s.vx; s.y += s.vy; s.vy += 0.12; }
+  sparks = sparks.filter(s => s.t < s.life);
+  if (state === 'play') trail.push({ x: bird.x, y: bird.y });
+  if (state !== 'ready') for (const t of trail) t.x -= SPEED;
+  while (trail.length && trail[0].x < bird.x - 150) trail.shift();
+  if (state !== 'over') groundX = (groundX - SPEED) % 24;
+  if (state === 'ready') { bird.y = H / 2 - 30 + Math.sin(frame / 8) * 8; return; }
+  if (state === 'over') { if (bird.y < H - GROUND - R) { bird.v += GRAV; bird.y += bird.v; } return; }
+
+  bird.v += GRAV; bird.y += bird.v;
+  for (const p of pipes) {
+    p.x -= SPEED;
+    if (!p.scored && p.x + PIPE_W < bird.x - R) { p.scored = true; score++; burst(bird.x + 10, p.top + GAP / 2); }
+    if (bird.x + R * 0.85 > p.x && bird.x - R * 0.85 < p.x + PIPE_W &&
+        (bird.y - R * 0.85 < p.top || bird.y + R * 0.85 > p.top + GAP)) die();
+  }
+  for (const c of coins) {
+    c.x -= SPEED;
+    if (!c.taken && Math.hypot(c.x - bird.x, c.y - bird.y) < R + 11) {
+      c.taken = true; score += 5; pops.push({ x: c.x, y: c.y, t: 0 });
+    }
+  }
+  coins = coins.filter(c => !c.taken && c.x > -20);
+  pops.forEach(p => { p.t++; p.y -= 1; }); pops = pops.filter(p => p.t < 45);
+  if (pipes[0].x + PIPE_W < 0) pipes.shift();
+  if (pipes[pipes.length - 1].x < W) addPipe(pipes[pipes.length - 1].x + SPACING);
+  if (bird.y + R > H - GROUND) { bird.y = H - GROUND - R; die(); }
+  if (bird.y - R < -40) { bird.y = -40 + R; bird.v = 0; }
+}
+
+function pipe(x, y, w, h, capTop) {
+  ctx.fillStyle = '#4caf2f'; ctx.fillRect(x, y, w, h);
+  ctx.fillStyle = '#7bd44f'; ctx.fillRect(x + 6, y, 8, h);
+  ctx.strokeStyle = '#2d6a1a'; ctx.lineWidth = 3; ctx.strokeRect(x, y, w, h);
+  const cy = capTop ? y : y + h - 26;
+  ctx.fillStyle = '#4caf2f'; ctx.fillRect(x - 4, cy, w + 8, 26);
+  ctx.fillStyle = '#7bd44f'; ctx.fillRect(x + 2, cy, 8, 26);
+  ctx.strokeRect(x - 4, cy, w + 8, 26);
+}
+
+function text(t, x, y, size, color = '#fff') {
+  ctx.font = `bold ${size}px "Trebuchet MS", Arial, sans-serif`;
+  ctx.textAlign = 'center'; ctx.lineWidth = size / 5; ctx.strokeStyle = '#333';
+  ctx.strokeText(t, x, y); ctx.fillStyle = color; ctx.fillText(t, x, y);
+}
+
+function draw() {
+  const mix = (a, b) => Math.round(a + (b - a) * nightT);
+  ctx.fillStyle = `rgb(${mix(112, 10)},${mix(197, 14)},${mix(206, 44)})`; ctx.fillRect(-30, -30, W + 60, H + 60);
+  if (nightT > 0.01) {
+    for (const s of stars) {
+      ctx.globalAlpha = nightT * (0.6 + 0.4 * Math.sin(frame / 20 + s.p));
+      ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(s.x, s.y, s.r, 0, 7); ctx.fill();
+    }
+    ctx.globalAlpha = nightT; ctx.fillStyle = '#f5f0d0';
+    ctx.beginPath(); ctx.arc(320, 90, 24, 0, 7); ctx.fill();
+    ctx.fillStyle = `rgb(${mix(112, 10)},${mix(197, 14)},${mix(206, 44)})`;
+    ctx.beginPath(); ctx.arc(331, 83, 22, 0, 7); ctx.fill();
+    ctx.globalAlpha = 1;
+  }
+  // clouds
+  ctx.fillStyle = `rgba(255,255,255,${0.7 - 0.55 * nightT})`;
+  for (let i = 0; i < 4; i++) {
+    const cx = ((i * 170 - frame * 0.3) % (W + 120) + W + 120) % (W + 120) - 60, cy = 90 + i * 55;
+    [[0,0,22],[22,6,17],[-22,8,16]].forEach(([dx,dy,r]) => { ctx.beginPath(); ctx.arc(cx+dx, cy+dy, r, 0, 7); ctx.fill(); });
+  }
+  for (const p of pipes) {
+    pipe(p.x, -4, PIPE_W, p.top + 4, false);
+    pipe(p.x, p.top + GAP, PIPE_W, H - GROUND - p.top - GAP, true);
+  }
+  // coins
+  for (const c of coins) {
+    const w = Math.abs(Math.cos(frame / 14 + c.x / 40)) * 10 + 2;
+    ctx.fillStyle = '#ffc61a'; ctx.strokeStyle = '#a06a00'; ctx.lineWidth = 2.5;
+    ctx.beginPath(); ctx.ellipse(c.x, c.y, w, 11, 0, 0, 7); ctx.fill(); ctx.stroke();
+    if (w > 6) { ctx.fillStyle = '#ffe680'; ctx.beginPath(); ctx.ellipse(c.x, c.y, w * 0.55, 6, 0, 0, 7); ctx.fill(); }
+  }
+  for (const p of pops) { ctx.globalAlpha = 1 - p.t / 45; text('+5', p.x, p.y, 24, '#ffd93b'); ctx.globalAlpha = 1; }
+  // ground
+  ctx.fillStyle = '#ded895'; ctx.fillRect(0, H - GROUND, W, GROUND);
+  ctx.fillStyle = '#73bf2e'; ctx.fillRect(0, H - GROUND, W, 14);
+  ctx.fillStyle = '#5a9e22';
+  for (let x = groundX - 24; x < W + 24; x += 24) { ctx.beginPath(); ctx.moveTo(x, H - GROUND); ctx.lineTo(x + 12, H - GROUND); ctx.lineTo(x + 24, H - GROUND + 14); ctx.lineTo(x + 12, H - GROUND + 14); ctx.fill(); }
+  ctx.strokeStyle = '#2d6a1a'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(0, H - GROUND); ctx.lineTo(W, H - GROUND); ctx.stroke();
+
+  // rainbow trail
+  if (trail.length > 1) {
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.lineWidth = 4;
+    RAINBOW.forEach((col, i) => {
+      ctx.strokeStyle = col; ctx.beginPath();
+      trail.forEach((t, j) => { const y = t.y + (i - 2.5) * 4; j ? ctx.lineTo(t.x - 6, y) : ctx.moveTo(t.x - 6, y); });
+      ctx.lineTo(bird.x - 6, bird.y + (i - 2.5) * 4); ctx.stroke();
+    });
+    ctx.lineCap = 'butt';
+  }
+  // bird
+  ctx.save();
+  ctx.translate(bird.x, bird.y);
+  ctx.rotate(Math.max(-0.45, Math.min(1.2, bird.v * 0.07)));
+  ctx.fillStyle = '#ffd93b'; ctx.strokeStyle = '#7a5a00'; ctx.lineWidth = 2.5;
+  ctx.beginPath(); ctx.arc(0, 0, R, 0, 7); ctx.fill(); ctx.stroke();
+  const wy = state === 'play' && bird.v < 0 ? -2 : 3;
+  ctx.fillStyle = '#f2b800'; ctx.beginPath(); ctx.ellipse(-4, wy, 8, 5, -0.3, 0, 7); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#ff7a1a'; ctx.beginPath(); ctx.moveTo(R - 1, -2); ctx.lineTo(R + 9, 2); ctx.lineTo(R - 1, 6); ctx.closePath(); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(6, -5, 5, 0, 7); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#000'; ctx.beginPath(); ctx.arc(7.5, -5, 2, 0, 7); ctx.fill();
+  ctx.restore();
+
+  for (const s of sparks) {
+    ctx.globalAlpha = 1 - s.t / s.life; ctx.fillStyle = s.c;
+    ctx.beginPath(); ctx.arc(s.x, s.y, s.r, 0, 7); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  if (state !== 'over') text(score, W / 2, 80, 48);
+  if (state === 'ready') {
+    text('Get Ready!', W / 2, 190, 40, '#ffd93b');
+    text('Space or click to flap', W / 2, 400, 20);
+  }
+  if (state === 'over') {
+    ctx.fillStyle = 'rgba(0,0,0,.35)'; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = '#f6e7b4'; ctx.strokeStyle = '#7a5a00'; ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.roundRect(60, 170, 280, 230, 16); ctx.fill(); ctx.stroke();
+    text('GAME OVER', W / 2, 150, 42, '#ff5a3c');
+    ctx.fillStyle = '#7a5a00'; ctx.font = 'bold 22px Arial'; ctx.textAlign = 'center';
+    ctx.fillText('Score', W / 2, 215); ctx.fillText('Best', W / 2, 305);
+    text(score, W / 2, 265, 48); text(best, W / 2, 355, 40, '#ffd93b');
+    if (frame > 25) text('Space / click to restart', W / 2, 440, 22);
+  }
+}
+
+function loop() {
+  update();
+  ctx.save();
+  if (shake) ctx.translate((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake);
+  draw();
+  ctx.restore();
+  requestAnimationFrame(loop);
+}
+reset(); loop();
+</script>
+</body>
+</html>

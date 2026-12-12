@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>3D Solar System</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #000; }
+  canvas { display: block; }
+  #hud { position: fixed; left: 16px; top: 14px; color: #cfd8ea; font: 14px/1.6 system-ui, sans-serif;
+         pointer-events: none; text-shadow: 0 0 4px #000; }
+  #status { color: #ffd27a; }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+<div id="hud">
+  <div>Drag to rotate · Scroll to zoom · Right-drag to pan</div>
+  <div><b>P</b> toggle autopilot · <b>Space</b> pause orbits</div>
+  <div id="status">Manual camera</div>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 0.1, 5000);
+camera.position.set(0, 80, 150);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.minDistance = 3;
+controls.maxDistance = 600;
+
+// ---------- Procedural textures ----------
+function hash(x, y, z) {
+  let h = Math.imul(x, 374761393) ^ Math.imul(y, 668265263) ^ Math.imul(z, 1442695041);
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967295;
+}
+const mix = (a, b, t) => a + (b - a) * t;
+const smooth = t => t * t * (3 - 2 * t);
+const clamp01 = t => Math.min(1, Math.max(0, t));
+
+function noise(x, y, z) {
+  const xi = Math.floor(x), yi = Math.floor(y), zi = Math.floor(z);
+  const u = smooth(x - xi), v = smooth(y - yi), w = smooth(z - zi);
+  const c = (i, j, k) => hash(xi + i, yi + j, zi + k);
+  return mix(
+    mix(mix(c(0,0,0), c(1,0,0), u), mix(c(0,1,0), c(1,1,0), u), v),
+    mix(mix(c(0,0,1), c(1,0,1), u), mix(c(0,1,1), c(1,1,1), u), v), w);
+}
+function fbm(x, y, z, octaves = 5) {
+  let sum = 0, amp = 0.5;
+  for (let i = 0; i < octaves; i++) {
+    sum += amp * noise(x, y, z);
+    x *= 2.03; y *= 2.03; z *= 2.03; amp *= 0.5;
+  }
+  return sum;
+}
+
+// Sample a palette of [position, hexColor] stops
+function ramp(stops) {
+  const s = stops.map(([p, hex]) => [p, [hex >> 16 & 255, hex >> 8 & 255, hex & 255]]);
+  return t => {
+    let i = 1;
+    while (i < s.length - 1 && t > s[i][0]) i++;
+    const [p0, a] = s[i - 1], [p1, b] = s[i];
+    const k = clamp01((t - p0) / (p1 - p0));
+    return [mix(a[0], b[0], k), mix(a[1], b[1], k), mix(a[2], b[2], k)];
+  };
+}
+
+// The shader is called with a point on the unit sphere, so textures have no seam
+function sphereTexture(shade, w = 512, h = 256) {
+  const canvas = document.createElement('canvas');
+  canvas.width = w; canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  const img = ctx.createImageData(w, h);
+  for (let j = 0; j < h; j++) {
+    const lat = (0.5 - (j + 0.5) / h) * Math.PI;
+    for (let i = 0; i < w; i++) {
+      const lon = (i / w) * Math.PI * 2;
+      const c = shade(Math.cos(lat) * Math.cos(lon), Math.sin(lat), Math.cos(lat) * Math.sin(lon));
+      const k = (j * w + i) * 4;
+      img.data[k] = c[0]; img.data[k+1] = c[1]; img.data[k+2] = c[2]; img.data[k+3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+const rocky = (stops, scale) => {
+  const pal = ramp(stops);
+  return (x, y, z) => pal(fbm(x*scale, y*scale, z*scale, 6) * 1.6 - 0.28);
+};
+const banded = (stops, freq, turb) => {
+  const pal = ramp(stops);
+  return (x, y, z) => {
+    const n = fbm(x*3, y*9, z*3) - 0.5;
+    return pal(0.5 + 0.5 * Math.sin((y + n * turb) * freq));
+  };
+};
+
+const earthPal = ramp([[0, 0x06204a], [0.49, 0x1760a8], [0.52, 0xc9b77c], [0.56, 0x3f7d34], [0.68, 0x2c5a28], [0.8, 0x7a6248], [1, 0xd8d0c4]]);
+function earthShade(x, y, z) {
+  let c = earthPal(fbm(x*1.8 + 5, y*1.8, z*1.8, 6) * 1.5 - 0.22);
+  const ice = clamp01((Math.abs(y) + fbm(x*6, y*6, z*6) * 0.15 - 0.9) * 14);
+  const cloud = clamp01((fbm(x*3 + 20, y*6, z*3) - 0.52) * 4);
+  const white = Math.max(ice, cloud * 0.85);
+  return c.map(v => mix(v, 245, white));
+}
+
+const jupiterBands = banded([[0, 0x8a5a3c], [0.35, 0xc99a6e], [0.65, 0xe8d8bc], [1, 0xb07a55]], 22, 0.35);
+function jupiterShade(x, y, z) {
+  const c = jupiterBands(x, y, z);
+  const d = Math.hypot((x - 0.92) * 1.0, (y + 0.33) * 2.2, z - 0.2);   // great spot
+  const k = clamp01((0.3 - d) * 8);
+  return [mix(c[0], 170, k), mix(c[1], 70, k), mix(c[2], 45, k)];
+}
+
+// ---------- Sun ----------
+const SUN_RADIUS = 8;
+const sunPal = ramp([[0, 0xd94a00], [0.45, 0xff8c00], [0.7, 0xffc22e], [1, 0xfff3b0]]);
+const sun = new THREE.Mesh(
+  new THREE.SphereGeometry(SUN_RADIUS, 64, 48),
+  new THREE.MeshBasicMaterial({ map: sphereTexture((x, y, z) => sunPal(fbm(x*7, y*7, z*7) * 2.2 - 0.55)) })
+);
+scene.add(sun);
+
+function glowSprite(size, inner, outer) {
+  const c = document.createElement('canvas');
+  c.width = c.height = 256;
+  const g = c.getContext('2d');
+  const grad = g.createRadialGradient(128, 128, 0, 128, 128, 128);
+  grad.addColorStop(0, inner);
+  grad.addColorStop(0.3, inner);
+  grad.addColorStop(0.55, outer);
+  grad.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 256, 256);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: tex, blending: THREE.AdditiveBlending, depthWrite: false
+  }));
+  sprite.scale.setScalar(size);
+  return sprite;
+}
+scene.add(glowSprite(36, 'rgba(255,180,60,0.55)', 'rgba(255,110,20,0.18)'));
+
+scene.add(new THREE.PointLight(0xfff2dd, 2.8, 0, 0));   // decay 0: outer planets stay lit
+scene.add(new THREE.AmbientLight(0x506080, 0.35));
+
+// ---------- Planets ----------
+const planetData = [
+  { name: 'Mercury', r: 0.8, dist: 15,  tilt: 0.01, shade: rocky([[0, 0x4a4642], [0.5, 0x8d8680], [1, 0xc8c0b6]], 5) },
+  { name: 'Venus',   r: 1.3, dist: 21,  tilt: 0.05, shade: banded([[0, 0xb8813c], [0.5, 0xddb06a], [1, 0xf2dca6]], 8, 1.2) },
+  { name: 'Earth',   r: 1.4, dist: 29,  tilt: 0.41, shade: earthShade },
+  { name: 'Mars',    r: 1.0, dist: 37,  tilt: 0.44, shade: rocky([[0, 0x5a2415], [0.5, 0xb5502a], [1, 0xe09060]], 2.5) },
+  { name: 'Jupiter', r: 4.2, dist: 54,  tilt: 0.05, shade: jupiterShade },
+  { name: 'Saturn',  r: 3.5, dist: 74,  tilt: 0.47, shade: banded([[0, 0xa88a5c], [0.5, 0xd9c08c], [1, 0xf0e2bc]], 18, 0.2), ring: true },
+  { name: 'Uranus',  r: 2.3, dist: 93,  tilt: 1.71, shade: banded([[0, 0x7fc4cc], [1, 0xade4e6]], 9, 0.2) },
+  { name: 'Neptune', r: 2.2, dist: 110, tilt: 0.49, shade: banded([[0, 0x2a48b0], [0.7, 0x3f6fd8], [1, 0x7fa4ee]], 10, 0.5) },
+];
+
+function makeRing(r) {
+  const inner = r * 1.35, outer = r * 2.3;
+  const geo = new THREE.RingGeometry(inner, outer, 128, 1);
+  const pos = geo.attributes.position, uv = geo.attributes.uv;
+  for (let i = 0; i < pos.count; i++) {
+    const d = Math.hypot(pos.getX(i), pos.getY(i));
+    uv.setXY(i, (d - inner) / (outer - inner), 0.5);   // map texture radially
+  }
+  const c = document.createElement('canvas');
+  c.width = 512; c.height = 1;
+  const g = c.getContext('2d');
+  for (let x = 0; x < 512; x++) {
+    const t = x / 511;
+    let a = 0.25 + 0.75 * noise(x * 0.09, 3, 7);
+    if (t > 0.62 && t < 0.69) a = 0.05;                // Cassini division
+    const l = 0.75 + 0.25 * noise(x * 0.05, 11, 2);
+    g.fillStyle = `rgba(${225*l|0},${205*l|0},${165*l|0},${a})`;
+    g.fillRect(x, 0, 1, 1);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const ring = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({
+    map: tex, transparent: true, side: THREE.DoubleSide, depthWrite: false
+  }));
+  ring.rotation.x = -Math.PI / 2;
+  return ring;
+}
+
+const planets = planetData.map((d, i) => {
+  const group = new THREE.Group();          // follows the orbit
+  const tilted = new THREE.Group();         // axial tilt
+  tilted.rotation.z = d.tilt;
+  const mesh = new THREE.Mesh(
+    new THREE.SphereGeometry(d.r, 48, 32),
+    new THREE.MeshStandardMaterial({ map: sphereTexture(d.shade), roughness: 1, metalness: 0 })
+  );
+  tilted.add(mesh);
+  if (d.ring) tilted.add(makeRing(d.r));
+  group.add(tilted);
+  scene.add(group);
+
+  const pts = [];
+  for (let k = 0; k < 256; k++) {
+    const a = k / 256 * Math.PI * 2;
+    pts.push(new THREE.Vector3(Math.cos(a) * d.dist, 0, Math.sin(a) * d.dist));
+  }
+  scene.add(new THREE.LineLoop(
+    new THREE.BufferGeometry().setFromPoints(pts),
+    new THREE.LineBasicMaterial({ color: 0x8899bb, transparent: true, opacity: 0.25 })
+  ));
+
+  return {
+    ...d, group, mesh,
+    angle: i * 2.4,                              // spread starting positions
+    speed: 0.25 * Math.pow(15 / d.dist, 1.5),    // Kepler-like: farther is slower
+    spin: 0.2 + hash(i, 1, 2) * 0.5,
+  };
+});
+
+function placePlanets(dt) {
+  for (const p of planets) {
+    p.angle += p.speed * dt;
+    p.group.position.set(Math.cos(p.angle) * p.dist, 0, -Math.sin(p.angle) * p.dist);
+    p.mesh.rotation.y += p.spin * dt;
+  }
+}
+
+// ---------- Starfield ----------
+function stars(count, size) {
+  const pos = new Float32Array(count * 3), col = new Float32Array(count * 3);
+  const v = new THREE.Vector3(), c = new THREE.Color();
+  for (let i = 0; i < count; i++) {
+    v.randomDirection().multiplyScalar(1200 + Math.random() * 600).toArray(pos, i * 3);
+    c.setHSL(Math.random() < 0.5 ? 0.6 : 0.09, 0.6, 0.6 + Math.random() * 0.35).toArray(col, i * 3);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  scene.add(new THREE.Points(geo, new THREE.PointsMaterial({ size, sizeAttenuation: false, vertexColors: true })));
+}
+stars(5000, 1.3);
+stars(500, 2.6);
+
+// ---------- Autopilot ----------
+// Each leg: fly to a planet, then drift around it, then move on.
+// Flight is interpolated in cylindrical coordinates around the sun so the path never cuts through it.
+const status = document.getElementById('status');
+const DWELL = 7, SWEEP = 1.3, START_ANGLE = 0.9;
+const UP = new THREE.Vector3(0, 1, 0);
+const auto = {
+  on: false, index: 0, phase: 'fly', t: 0, duration: 6,
+  from: null,                              // function writing the departure point into a vector
+  lookFrom: null, turn: null,
+  look: new THREE.Vector3(),
+};
+const vFrom = new THREE.Vector3(), vTo = new THREE.Vector3(), vLook = new THREE.Vector3();
+
+// Camera spot beside a planet, measured from the planet-to-sun direction (keeps the lit side visible)
+function viewpoint(p, angle, out) {
+  const dist = p.r * (p.ring ? 6.5 : 5) + 1.5;
+  out.copy(p.group.position).negate().normalize().applyAxisAngle(UP, angle).multiplyScalar(dist);
+  out.y += dist * 0.3;
+  return out.add(p.group.position);
+}
+
+function startLeg(index, from, lookFrom) {
+  auto.index = index;
+  auto.phase = 'fly';
+  auto.t = 0;
+  auto.from = from;
+  auto.lookFrom = lookFrom;
+  auto.turn = null;
+  from(vFrom);
+  viewpoint(planets[index], START_ANGLE, vTo);
+  auto.duration = THREE.MathUtils.clamp(vFrom.distanceTo(vTo) / 18, 5, 10);
+}
+
+function nearestPlanet() {
+  let best = 0;
+  planets.forEach((p, i) => {
+    if (p.group.position.distanceTo(camera.position) < planets[best].group.position.distanceTo(camera.position)) best = i;
+  });
+  return best;
+}
+
+function updateAutopilot(dt) {
+  auto.t += dt;
+  const p = planets[auto.index];
+
+  if (auto.phase === 'fly') {
+    const u = clamp01(auto.t / auto.duration);
+    const e = u * u * u * (u * (u * 6 - 15) + 10);       // smootherstep
+    auto.from(vFrom);
+    viewpoint(p, START_ANGLE, vTo);
+
+    const r0 = Math.hypot(vFrom.x, vFrom.z), r1 = Math.hypot(vTo.x, vTo.z);
+    const a0 = Math.atan2(vFrom.z, vFrom.x);
+    let turn = Math.atan2(vTo.z, vTo.x) - a0;
+    const ref = auto.turn ?? 0;                          // stay on the same side as last frame
+    turn -= Math.PI * 2 * Math.round((turn - ref) / (Math.PI * 2));
+    auto.turn = turn;
+
+    const r = mix(r0, r1, e), a = a0 + turn * e;
+    const lift = Math.sin(Math.PI * e) ** 2 * (6 + vFrom.distanceTo(vTo) * 0.12);
+    camera.position.set(Math.cos(a) * r, mix(vFrom.y, vTo.y, e) + lift, Math.sin(a) * r);
+
+    auto.lookFrom(vLook);
+    auto.look.lerpVectors(vLook, p.group.position, smooth(clamp01(u * 1.8)));   // turn toward target early
+
+    status.textContent = `Autopilot · flying to ${p.name}`;
+    if (u >= 1) { auto.phase = 'dwell'; auto.t = 0; }
+  } else {
+    const u = clamp01(auto.t / DWELL);
+    viewpoint(p, START_ANGLE + SWEEP * smooth(u), camera.position);
+    auto.look.copy(p.group.position);
+    status.textContent = `Autopilot · orbiting ${p.name}`;
+    if (u >= 1) {
+      // Depart while still tracking the old planet, so there is no velocity jump
+      startLeg((auto.index + 1) % planets.length,
+        out => viewpoint(p, START_ANGLE + SWEEP, out),
+        out => out.copy(p.group.position));
+    }
+  }
+  camera.lookAt(auto.look);
+}
+
+let paused = false;
+addEventListener('keydown', ev => {
+  if (ev.repeat || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+  if (ev.code === 'Space') { ev.preventDefault(); paused = !paused; return; }
+  if (ev.key.toLowerCase() !== 'p') return;
+
+  auto.on = !auto.on;
+  controls.enabled = !auto.on;
+  if (auto.on) {
+    const pos = camera.position.clone();
+    const look = controls.target.clone();
+    startLeg(nearestPlanet(), out => out.copy(pos), out => out.copy(look));
+    auto.look.copy(look);
+  } else {
+    controls.target.copy(auto.look);       // hand over without a jump
+    status.textContent = 'Manual camera';
+  }
+});
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+
+// ---------- Loop ----------
+const clock = new THREE.Clock();
+placePlanets(0);
+renderer.setAnimationLoop(() => {
+  const dt = Math.min(clock.getDelta(), 0.05);
+  placePlanets(paused ? 0 : dt);
+  sun.rotation.y += dt * 0.04;
+
+  if (auto.on) {
+    updateAutopilot(dt);
+  } else {
+    controls.update();
+    if (camera.position.length() < SUN_RADIUS + 3) camera.position.setLength(SUN_RADIUS + 3);
+  }
+  renderer.render(scene, camera);
+});
+</script>
+</body>
+</html>

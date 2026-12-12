@@ -1,0 +1,17 @@
+# AI Builds
+
+Games and 3D scenes that Claude Code built from plain-English prompts, one folder per YouTube Short on the MadeInMinutes channel. Each folder has `index.html` (prompt 1), `v2.html` (prompt 2) and `v3.html` (prompt 3). Every file is a single page using three.js from a CDN (or plain canvas). No build step.
+
+| # | Folder | What it is | Build times |
+|---|---|---|---|
+| 1 | `01-bird` | One-button bird game | 24 s, 36 s, 31 s |
+| 2 | `02-city` | 3D city driving game | 8 min 48 s, 5 min 26 s, about 2 min |
+| 3 | `03-solar-system` | 3D solar system | 59 s, 1 min 59 s, 50 s |
+
+## Run one
+
+Open a terminal in a folder and run `python -m http.server 8000`, then open `http://localhost:8000/v3.html`. Press **P** for the autopilot, **Shift** to boost where the game has it.
+
+The exact prompts are in each Short's description (and in `PROMPTS.md` / `prompts.json` where present). These are the files exactly as Claude Code produced them, apart from the city game, where v2 and v3 include the fix for a black-box bug described in Short #2.
+
+Channel: MadeInMinutes on YouTube (@MadeInMinutesAI). MIT licence.
