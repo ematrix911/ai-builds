@@ -7,6 +7,7 @@ Games and 3D scenes that Claude Code built from plain-English prompts, one folde
 | 1 | `01-bird` | One-button bird game | 24 s, 36 s, 31 s |
 | 2 | `02-city` | 3D city driving game | 8 min 48 s, 5 min 26 s, about 2 min |
 | 3 | `03-solar-system` | 3D solar system | 59 s, 1 min 59 s, 50 s |
+| 4 | `04-football` | 3D penalty shootout | 4 min 50 s, 2 min 43 s, 1 min 43 s |
 
 ## Run one
 
