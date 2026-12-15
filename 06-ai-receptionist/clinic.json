@@ -1,0 +1,17 @@
+{
+  "name": "Maple Street Dental (fictional demo clinic)",
+  "address": "12 Maple Street, Demo City",
+  "phone": "+91 90000 00000",
+  "hours": {
+    "Monday to Friday": "9:00 am to 6:00 pm",
+    "Saturday": "9:00 am to 1:00 pm",
+    "Sunday": "Closed"
+  },
+  "services": [
+    {"name": "Check-up and cleaning", "price": "Rs 800"},
+    {"name": "Tooth filling", "price": "Rs 1,500"},
+    {"name": "Teeth whitening", "price": "Rs 6,000"},
+    {"name": "Root canal", "price": "Rs 7,500"}
+  ],
+  "notes": "Emergency visits are seen the same day. Payment by cash, UPI or card."
+}

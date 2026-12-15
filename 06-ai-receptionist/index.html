@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="theme-color" content="#0f5c55">
+<title>Chat with {{name}}</title>
+<link rel="icon" href="data:,">
+<style>
+  :root {
+    --brand: #0f5c55;
+    --ink: #17302d;
+    --muted: #56706c;
+    --line: #d8e3e1;
+    --page: #eef4f3;
+    --card: #ffffff;
+    --error: #9c2b1f;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { height: 100%; }
+  body {
+    font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    color: var(--ink);
+    background: var(--page);
+  }
+  .app {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    height: 100dvh;
+    max-width: 640px;
+    margin: 0 auto;
+    background: var(--page);
+  }
+  header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 16px;
+    padding-top: calc(12px + env(safe-area-inset-top));
+    background: var(--brand);
+    color: #fff;
+  }
+  header div { flex: 1; min-width: 0; }
+  h1 { font-size: 17px; line-height: 1.25; font-weight: 650; }
+  header p { font-size: 13px; color: #cfe5e2; margin-top: 2px; }
+  .call {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 0 18px;
+    border-radius: 22px;
+    background: #fff;
+    color: var(--brand);
+    font-weight: 600;
+    text-decoration: none;
+  }
+  .call[href="tel:"] { display: none; }
+
+  #log {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .msg {
+    max-width: 84%;
+    padding: 10px 14px;
+    border-radius: 18px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .assistant { align-self: flex-start; background: var(--card); border: 1px solid var(--line); border-bottom-left-radius: 5px; }
+  .user { align-self: flex-end; background: var(--brand); color: #fff; border-bottom-right-radius: 5px; }
+  .error { align-self: flex-start; background: #fff3f1; border: 1px solid #efc9c3; color: var(--error); }
+  .error button {
+    display: block;
+    min-height: 44px;
+    margin-top: 6px;
+    padding: 0 16px;
+    border: 1px solid currentColor;
+    border-radius: 22px;
+    background: none;
+    color: inherit;
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .typing { display: flex; gap: 5px; padding: 15px 16px; }
+  .typing i { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); animation: pulse 1.2s infinite; }
+  .typing i:nth-child(2) { animation-delay: .15s; }
+  .typing i:nth-child(3) { animation-delay: .3s; }
+  @keyframes pulse { 0%, 60%, 100% { opacity: .3; } 30% { opacity: 1; } }
+  @media (prefers-reduced-motion: reduce) { .typing i { animation: none; opacity: .6; } }
+
+  #chips { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 16px 12px; }
+  #chips[hidden] { display: none; }
+  #chips button {
+    min-height: 44px;
+    padding: 0 16px;
+    border: 1px solid var(--brand);
+    border-radius: 22px;
+    background: var(--card);
+    color: var(--brand);
+    font: inherit;
+    font-size: 15px;
+    cursor: pointer;
+  }
+
+  form {
+    display: flex;
+    align-items: flex-end;
+    gap: 8px;
+    padding: 10px 12px;
+    padding-bottom: calc(10px + env(safe-area-inset-bottom));
+    background: var(--card);
+    border-top: 1px solid var(--line);
+  }
+  textarea {
+    flex: 1;
+    min-width: 0;
+    height: 46px;
+    max-height: 130px;
+    padding: 11px 16px;
+    border: 1px solid #849b97;
+    border-radius: 23px;
+    background: var(--card);
+    color: inherit;
+    font: inherit; /* 16px keeps iPhones from zooming in on focus */
+    line-height: 22px;
+    resize: none;
+  }
+  textarea::placeholder { color: var(--muted); opacity: 1; }
+  form button {
+    flex: none;
+    width: 46px;
+    height: 46px;
+    border: 0;
+    border-radius: 50%;
+    background: var(--brand);
+    color: #fff;
+    cursor: pointer;
+  }
+  form button:disabled { opacity: .45; cursor: default; }
+  form svg { display: block; margin: auto; }
+  :focus-visible { outline: 3px solid #e0a12e; outline-offset: 2px; }
+
+  @media (min-width: 700px) {
+    .app { border-inline: 1px solid var(--line); }
+  }
+</style>
+</head>
+<body>
+<main class="app">
+  <header>
+    <div>
+      <h1>{{name}}</h1>
+      <p>AI receptionist</p>
+    </div>
+    <a class="call" href="tel:{{phone}}" aria-label="Call the clinic on {{phone}}">Call</a>
+  </header>
+
+  <section id="log" role="log" aria-live="polite" aria-label="Conversation" tabindex="0">
+    <div class="msg assistant">Hi! I can answer questions about our hours, services and prices, or book you an appointment. How can I help?</div>
+  </section>
+
+  <div id="chips">
+    <button type="button">Book an appointment</button>
+    <button type="button">Are you open today?</button>
+    <button type="button">What are your prices?</button>
+    <button type="button">Where are you?</button>
+  </div>
+
+  <form id="form">
+    <textarea id="input" rows="1" maxlength="1000" placeholder="Type your message" aria-label="Your message" enterkeyhint="send"></textarea>
+    <button id="send" type="submit" aria-label="Send" disabled>
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+    </button>
+  </form>
+</main>
+
+<script>
+  const log = document.getElementById("log");
+  const chips = document.getElementById("chips");
+  const form = document.getElementById("form");
+  const input = document.getElementById("input");
+  const sendButton = document.getElementById("send");
+
+  const conversation = [];   // [{ role: "user" | "assistant", text }]
+  let waiting = false;
+  let errorBox = null;
+
+  function addBubble(kind, text) {
+    const bubble = document.createElement("div");
+    bubble.className = "msg " + kind;
+    bubble.textContent = text;   // never innerHTML, so replies cannot inject markup
+    log.append(bubble);
+    log.scrollTop = log.scrollHeight;
+    return bubble;
+  }
+
+  function refreshInput() {
+    input.style.height = "auto";
+    input.style.height = Math.min(input.scrollHeight + 2, 130) + "px";
+    sendButton.disabled = waiting || !input.value.trim();
+  }
+
+  function clearError() {
+    if (errorBox) errorBox.remove();
+    errorBox = null;
+  }
+
+  function showError() {
+    errorBox = addBubble("error", "Sorry, I couldn't reply just now. Please try again, or call the clinic.");
+    const retry = document.createElement("button");
+    retry.type = "button";
+    retry.textContent = "Try again";
+    retry.addEventListener("click", getReply);
+    errorBox.append(retry);
+    log.scrollTop = log.scrollHeight;
+  }
+
+  async function getReply() {
+    if (waiting) return;
+    waiting = true;
+    clearError();
+    refreshInput();
+    const typing = addBubble("assistant typing", "");
+    typing.setAttribute("aria-label", "Receptionist is typing");
+    typing.append(...[1, 2, 3].map(() => document.createElement("i")));
+    log.scrollTop = log.scrollHeight;
+
+    try {
+      const response = await fetch("/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ messages: conversation.slice(-40) }),
+        signal: AbortSignal.timeout ? AbortSignal.timeout(60000) : undefined,
+      });
+      if (!response.ok) throw new Error("HTTP " + response.status);
+      const { reply } = await response.json();
+      typing.remove();
+      conversation.push({ role: "assistant", text: reply });
+      addBubble("assistant", reply);
+    } catch (error) {
+      typing.remove();
+      showError();
+    } finally {
+      waiting = false;
+      refreshInput();
+    }
+  }
+
+  function ask(text) {
+    text = text.trim();
+    if (!text || waiting) return;
+    chips.hidden = true;
+    clearError();
+    conversation.push({ role: "user", text });
+    addBubble("user", text);
+    getReply();
+  }
+
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    if (waiting || !input.value.trim()) return;
+    const text = input.value;
+    input.value = "";
+    ask(text);
+    input.focus();
+  });
+
+  input.addEventListener("input", refreshInput);
+  input.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+      event.preventDefault();
+      form.requestSubmit();
+    }
+  });
+
+  chips.addEventListener("click", (event) => {
+    if (event.target.tagName === "BUTTON") ask(event.target.textContent);
+  });
+</script>
+</body>
+</html>

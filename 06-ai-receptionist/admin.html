@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Bookings - {{name}}</title>
+<link rel="icon" href="data:,">
+<style>
+  :root {
+    --brand: #0f5c55;
+    --ink: #17302d;
+    --muted: #56706c;
+    --line: #d8e3e1;
+    --page: #eef4f3;
+    --error: #9c2b1f;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  body {
+    font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    color: var(--ink);
+    background: var(--page);
+  }
+  main { max-width: 1040px; margin: 0 auto; padding: 24px 16px 48px; }
+  header { display: flex; align-items: center; gap: 16px; margin-bottom: 20px; }
+  header div { flex: 1; min-width: 0; }
+  h1 { font-size: 24px; line-height: 1.2; }
+  header p, #status { color: var(--muted); }
+  #status { margin-bottom: 12px; }
+  #status.error { color: var(--error); }
+  button {
+    flex: none;
+    min-height: 44px;
+    padding: 0 20px;
+    border: 0;
+    border-radius: 22px;
+    background: var(--brand);
+    color: #fff;
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  button:disabled { opacity: .5; cursor: default; }
+  :focus-visible { outline: 3px solid #e0a12e; outline-offset: 2px; }
+
+  table { width: 100%; border-collapse: collapse; background: #fff; border: 1px solid var(--line); }
+  table[hidden] { display: none; }
+  th, td { padding: 12px 14px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+  th { font-size: 14px; color: var(--muted); font-weight: 600; }
+  tbody tr:last-child td { border-bottom: 0; }
+  td.when { font-weight: 600; }
+  td a { color: var(--brand); white-space: nowrap; }
+
+  /* On a narrow screen each booking becomes its own block. */
+  @media (max-width: 700px) {
+    table { border: 0; background: none; }
+    table, tbody, tr, td { display: block; }
+    thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    tr { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 8px 0; margin-bottom: 12px; }
+    td { display: grid; grid-template-columns: 110px 1fr; gap: 10px; padding: 5px 14px; border: 0; }
+    td::before { content: attr(data-label); color: var(--muted); font-weight: 400; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1>Bookings</h1>
+      <p>{{name}}</p>
+    </div>
+    <button id="refresh" type="button">Refresh</button>
+  </header>
+  <p id="status" role="status">Loading bookings…</p>
+  <table id="table" hidden>
+    <thead>
+      <tr><th scope="col">Appointment</th><th scope="col">Name</th><th scope="col">Phone</th><th scope="col">Service</th><th scope="col">Booked on</th></tr>
+    </thead>
+    <tbody id="rows"></tbody>
+  </table>
+</main>
+
+<script>
+  const statusLine = document.getElementById("status");
+  const table = document.getElementById("table");
+  const rows = document.getElementById("rows");
+  const refresh = document.getElementById("refresh");
+
+  const format = (value) => new Date(value).toLocaleString("en-IN", {
+    weekday: "short", day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit",
+  });
+
+  // Text is always added with textContent, so nothing a patient types can run here.
+  function cell(label, content, className) {
+    const td = document.createElement("td");
+    td.dataset.label = label;
+    if (className) td.className = className;
+    td.append(content);
+    return td;
+  }
+
+  function phoneLink(phone) {
+    const link = document.createElement("a");
+    link.href = "tel:" + phone.replace(/[^\d+]/g, "");
+    link.textContent = phone;
+    return link;
+  }
+
+  async function load() {
+    refresh.disabled = true;
+    try {
+      const response = await fetch("/bookings");
+      if (!response.ok) throw new Error("HTTP " + response.status);
+      const { bookings } = await response.json();
+      rows.replaceChildren(...bookings.map((b) => {
+        const row = document.createElement("tr");
+        row.append(
+          cell("Appointment", format(b.date + "T" + b.time), "when"),
+          cell("Name", b.name),
+          cell("Phone", phoneLink(b.phone)),
+          cell("Service", b.service || "Not given"),
+          cell("Booked on", format(b.created_at)),
+        );
+        return row;
+      }));
+      table.hidden = bookings.length === 0;
+      statusLine.className = "";
+      statusLine.textContent = bookings.length === 0
+        ? "No bookings yet. They will appear here when a patient books in the chat."
+        : bookings.length + (bookings.length === 1 ? " booking" : " bookings") + ", newest first";
+    } catch (error) {
+      statusLine.className = "error";
+      statusLine.textContent = "Bookings could not be loaded. Check that the server is running and bookings.json is valid, then refresh.";
+    } finally {
+      refresh.disabled = false;
+    }
+  }
+
+  refresh.addEventListener("click", load);
+  load();
+</script>
+</body>
+</html>
