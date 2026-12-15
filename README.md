@@ -8,6 +8,7 @@ Games and 3D scenes that Claude Code built from plain-English prompts, one folde
 | 2 | `02-city` | 3D city driving game | 8 min 48 s, 5 min 26 s, about 2 min |
 | 3 | `03-solar-system` | 3D solar system | 59 s, 1 min 59 s, 50 s |
 | 4 | `04-football` | 3D penalty shootout | 4 min 50 s, 2 min 43 s, 1 min 43 s |
+| 5 | `05-gold-tracker` | Live gold price tracker with dashboard and Telegram alert (AI Works #1) | 3 min 44 s, 40 s, 30 s |
 
 ## Run one
 
