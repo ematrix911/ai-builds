@@ -10,6 +10,7 @@ Games and 3D scenes that Claude Code built from plain-English prompts, one folde
 | 4 | `04-football` | 3D penalty shootout | 4 min 50 s, 2 min 43 s, 1 min 43 s |
 | 5 | `05-gold-tracker` | Live gold price tracker with dashboard and Telegram alert (AI Works #1) | 3 min 44 s, 40 s, 30 s |
 | 6 | `06-ai-receptionist` | AI receptionist chat with bookings and Telegram alert (AI Works #2) | 3 min 41 s, 3 min 17 s, 51 s (+ one fix) |
+| 7 | `07-one-agent-vs-three` | One agent vs three helper agents, same job (AI Works test) | 1 min 14 s vs 1 min 53 s, both 11/11 |
 
 ## Run one
 
